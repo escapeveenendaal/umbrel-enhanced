@@ -1,35 +1,48 @@
 --- a/packages/ui/src/modules/desktop/desktop-content.tsx
 +++ b/packages/ui/src/modules/desktop/desktop-content.tsx
-@@ -1,4 +1,5 @@
-+import {organize} from './layout'
+@@ -1,5 +1,7 @@
++import {arrange} from './layout'
++import {Organizer,useLayoutPrefs} from './organizer'
  import {motion} from 'motion/react'
 -import {useDeferredValue, useLayoutEffect, useMemo} from 'react'
 +import {useState, useDeferredValue, useLayoutEffect, useMemo} from 'react'
  import {useLocation} from 'react-router-dom'
  
-@@ -115,4 +116,5 @@
+ import {useMachines} from '@/features/machines/hooks/use-machines'
+@@ -114,6 +116,8 @@
+ 		| {type: 'shortcut'; shortcut: Shortcut}
  		| {type: 'machine'; machine: Machine}
  
++	const prefs = useLayoutPrefs(getQuery.data?.userId)
 +	const [expanded, setExpanded] = useState<string>()
  	const gridItems = useMemo(() => {
  		const items: GridItem[] = []
-@@ -142,6 +144,6 @@
+ 
+@@ -141,8 +145,8 @@
+ 		// Numeric so that "App 2" comes before "App 10"
  		items.sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, {numeric: true}))
  
 -		return items
 -	}, [userApps, shortcuts, pinnedMachines])
-+		return organize(items, {Background: ['sonarr', 'radarr', 'prowlarr', 'bazarr', 'transmission']}, expanded)
-+	}, [userApps, shortcuts, pinnedMachines, expanded])
++		return arrange(items, prefs.rows, expanded)
++	}, [userApps, shortcuts, pinnedMachines, expanded, prefs.rows])
  
  	// Shortcuts sit among the apps in name order: drawn later, they would push icons along
-@@ -167,5 +169,5 @@
- 						apps={gridItems.map((item, i) => (
+ 	if (isLoading || widgets.isLoading || isLoadingShortcuts) return null
+@@ -164,9 +168,9 @@
+ 				<div className='flex w-full grow overflow-hidden'>
+ 					<AppGrid
+ 						widgets={widgets.selected.map(desktopWidgetNode)}
+-						apps={gridItems.map((item, i) => (
++						apps={[<Organizer key='organizer:settings' apps={userApps.map(a=>({id:a.id,name:a.name}))} rows={prefs.rows} save={rows=>{prefs.save(rows); setExpanded(undefined)}}/>, ...gridItems.map((item, i) => (
  							<motion.div
 -								key={item.type === 'app' ? item.id : item.type === 'shortcut' ? item.shortcut.url : item.machine.id}
 +								key={item.type === 'folder' ? `folder:${item.name}` : item.type === 'app' ? item.id : item.type === 'shortcut' ? item.shortcut.url : item.machine.id}
  								layout
  								initial={{
-@@ -189,5 +191,14 @@
+ 									opacity: 0,
+@@ -188,7 +192,16 @@
+ 									ease: 'easeOut',
  								}}
  							>
 -								{item.type === 'app' ? (
@@ -45,3 +58,13 @@
 +								) : item.type === 'app' ? (
  									<AppIconConnected appId={item.id} />
  								) : item.type === 'shortcut' ? (
+ 									<ShortcutIcon shortcut={item.shortcut} />
+@@ -196,7 +209,7 @@
+ 									<MachineIcon machine={item.machine} />
+ 								)}
+ 							</motion.div>
+-						))}
++						))]}
+ 					/>
+ 				</div>
+ 				<HomeSearch onClick={onSearchClick} />
