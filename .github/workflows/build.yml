@@ -1,0 +1,52 @@
+name: Build and verify 2.1.1 trial
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test organizer and apply patch to exact upstream version
+        run: |
+          node --test layout.test.mjs
+          git clone -q --depth 1 --branch 2.1.1 --filter=blob:none --sparse https://github.com/getumbrel/umbrel.git upstream
+          git -C upstream sparse-checkout set packages/ui packages/umbreld/source
+          test "$(git -C upstream rev-parse HEAD)" = c5b9bffdeccebb0bdce6d3bf13310aa55738e585
+          git -C upstream apply "$PWD/desktop.patch"
+          cp layout.ts organizer.tsx upstream/packages/ui/src/modules/desktop/
+      - name: Build dashboard
+        working-directory: upstream/packages/ui
+        env:
+          NODE_OPTIONS: --max-old-space-size=5500
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run copy-tabler-icons
+          node_modules/.bin/tsc --skipLibCheck --strict --noEmit --target es2022 --moduleResolution bundler --module esnext --jsx react-jsx src/modules/desktop/organizer.tsx
+          npm run build
+          grep -rlF 'enhanced:v1:' dist/assets --include='*.js'
+          tar -czf ../../../dashboard.tar.gz -C dist index.html assets
+      - name: Exercise read-only mount and rollback on a disposable runner
+        run: |
+          sha256sum dashboard.tar.gz trial.sh | tee SHA256SUMS
+          sudo env GITHUB_ACTIONS=true bash verify.sh
+          cp upstream/LICENSE.md LICENSE.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: enhanced-211-trial
+          path: |
+            dashboard.tar.gz
+            trial.sh
+            SHA256SUMS
+            LICENSE.md
+            README.md
+          if-no-files-found: error
