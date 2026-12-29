@@ -1,0 +1,47 @@
+--- a/packages/ui/src/modules/desktop/desktop-content.tsx
++++ b/packages/ui/src/modules/desktop/desktop-content.tsx
+@@ -1,4 +1,5 @@
++import {organize} from './layout'
+ import {motion} from 'motion/react'
+-import {useDeferredValue, useLayoutEffect, useMemo} from 'react'
++import {useState, useDeferredValue, useLayoutEffect, useMemo} from 'react'
+ import {useLocation} from 'react-router-dom'
+ 
+@@ -115,4 +116,5 @@
+ 		| {type: 'machine'; machine: Machine}
+ 
++	const [expanded, setExpanded] = useState<string>()
+ 	const gridItems = useMemo(() => {
+ 		const items: GridItem[] = []
+@@ -142,6 +144,6 @@
+ 		items.sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, {numeric: true}))
+ 
+-		return items
+-	}, [userApps, shortcuts, pinnedMachines])
++		return organize(items, {Background: ['sonarr', 'radarr', 'prowlarr', 'bazarr', 'transmission']}, expanded)
++	}, [userApps, shortcuts, pinnedMachines, expanded])
+ 
+ 	// Shortcuts sit among the apps in name order: drawn later, they would push icons along
+@@ -167,5 +169,5 @@
+ 						apps={gridItems.map((item, i) => (
+ 							<motion.div
+-								key={item.type === 'app' ? item.id : item.type === 'shortcut' ? item.shortcut.url : item.machine.id}
++								key={item.type === 'folder' ? `folder:${item.name}` : item.type === 'app' ? item.id : item.type === 'shortcut' ? item.shortcut.url : item.machine.id}
+ 								layout
+ 								initial={{
+@@ -189,5 +191,14 @@
+ 								}}
+ 							>
+-								{item.type === 'app' ? (
++								{item.type === 'folder' ? (
++									<button type='button' aria-expanded={expanded === item.name}
++										className='flex h-[var(--app-h)] w-[var(--app-w)] flex-col items-center justify-center gap-2 text-white'
++										onClick={() => setExpanded(current => current === item.name ? undefined : item.name)}>
++										<span className='grid size-12 place-items-center rounded-2xl bg-white/20'>
++											{expanded === item.name ? '−' : '+'} {item.ids.length}
++										</span>
++										<span className='w-full truncate text-xs'>{item.name}</span>
++									</button>
++								) : item.type === 'app' ? (
+ 									<AppIconConnected appId={item.id} />
+ 								) : item.type === 'shortcut' ? (
