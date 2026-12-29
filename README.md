@@ -4,7 +4,13 @@ Unofficial, reversible **web dashboard** experiment. Not an App Store package. T
 
 ## Use
 
-Select **Organize**. Enter matching folder names on different rows, drag rows or use the arrows, and optionally hide individual apps. Press Save. Select a folder to expand or collapse its apps. Hidden apps still run and can be restored in Organize. Reset clears this profile’s preferences on this browser. Hiding is not security. Settings are per origin, profile and browser; no cloud sync. Clearing browser data clears your preferences.
+### v0.2 — synchronized Home Screen
+
+On the device with the layout you want, choose **••• → Save** first. Until the first save, each browser still shows its own v1 layout. After that, the server copy wins; other local layouts are not merged. Home refreshes on focus and every 45 seconds while visible. A stale save is rejected: reopen after refreshing.
+
+Right-click or long-press empty Home space and choose Edit Home Screen, or use •••. Drag one app onto another on desktop to group immediately. In the editor, drag rows together or enter matching names, reorder with arrows, hide or restore apps, then Save. Open a folder, edit its title and choose Done to rename. Reset affects all synced devices. Hidden apps still run and are searchable; hiding is not security.
+
+One settings file, `.umbrel-enhanced-layout-v2.json`, is stored in each account’s Umbrel Files home via authenticated view and conditional upload. Do not edit or share it. A browser cache remains for fallback. Server settings survive reboot but this trial UI does not. No additional backend, cloud or custom port. Test the iOS web view separately. Undo an earlier trial before mounting this one.
 
 ## Reversible trial only
 

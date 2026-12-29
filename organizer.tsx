@@ -1,178 +1,329 @@
-import { useRef, useState } from 'react'
-import { decode, move, type Row } from './layout'
-
-export function useLayoutPrefs(user?: string) {
+import { useEffect, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react'
+import { storage, saveWithRefresh, decode, move, arrowTarget, bindSave, groupRows, type Row, type Snapshot } from './layout'
+type App = { id: string; name: string; icon: string }
+type Store = ReturnType<typeof storage>
+export function useLayoutPrefs(
+  user: string | undefined,
+  home: string | undefined,
+  authorize: Parameters<typeof storage>[2],
+  headers: Parameters<typeof storage>[3],
+) {
+  const store = useMemo(
+    () => (user && home ? storage(user, home, authorize, headers) : undefined),
+    [user, home, authorize, headers],
+  )
   const key = 'enhanced:v1:' + user
-  const [saved, setSaved] = useState<{ key: string; rows: Row[] }>()
-  let rows: Row[] = []
-  try {
-    rows = saved?.key === key ? saved.rows : decode(localStorage.getItem(key) ?? '[]')
-  } catch {
-    /* unavailable storage: show stock tiles */
+  const [state, set] = useState<{ store: Store; data?: Snapshot; error?: boolean }>()
+  const seq = useRef(0)
+  const activeStore = useRef<Store | undefined>(undefined)
+  useLayoutEffect(() => {
+    activeStore.current = store
+    return () => {
+      activeStore.current = undefined
+    }
+  }, [store])
+  useEffect(() => {
+    if (!store) return
+    async function refresh() {
+      if (!store || document.hidden) return
+      const n = ++seq.current
+      try {
+        const data = await store.read()
+        if (n === seq.current)
+          set((old) => (old?.store === store && !old.error && old.data?.tag === data.tag ? old : { store, data }))
+      } catch {
+        if (n === seq.current)
+          set((old) => ({ store, error: true, data: old?.store === store ? old.data : undefined }))
+      }
+    }
+    void refresh()
+    const timer = setInterval(refresh, 45000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      seq.current++
+      clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [store])
+  const current = state?.store === store ? state : undefined,
+    data = current?.data
+  const rows = useMemo(() => {
+    if (data?.tag) return data.rows
+    try {
+      return decode(localStorage.getItem(key) ?? '[]')
+    } catch {
+      return []
+    }
+  }, [data, key])
+  async function save(next: Row[], tag: string | null) {
+    if (!store || activeStore.current !== store) throw Error('Sync unavailable. Reopen when connected.')
+    seq.current++
+    const verified = await saveWithRefresh(() => store.save(next, tag), async () => {
+      if (activeStore.current !== store) return
+      const n = ++seq.current
+      try {
+        const fresh = await store.read()
+        if (activeStore.current === store && n === seq.current) set({store, data: fresh})
+      } catch {
+        if (activeStore.current === store && n === seq.current) set({store, error: true})
+      }
+    })
+    if (activeStore.current !== store) return
+    seq.current++
+    set({ store, data: verified })
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch {}
   }
-  function save(next: Row[]) {
-    if (!user) throw Error('Missing profile')
-    if (next.length) localStorage.setItem(key, JSON.stringify(next))
-    else localStorage.removeItem(key)
-    setSaved({ key, rows: next })
+  return {
+    rows,
+    save: bindSave(data, save),
+    status: current?.error
+      ? 'Offline · check connection'
+      : !data
+        ? 'Connecting…'
+        : data.tag
+          ? 'Synced with Umbrel'
+          : 'Save to sync this device’s layout',
   }
-  return { rows, save }
 }
-
-type Props = { apps: { id: string; name: string }[]; rows: Row[]; save: (next: Row[]) => void }
-export function Organizer({ apps, rows, save }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const drag = useRef(-1)
-  const [draft, setDraft] = useState<Row[]>([])
-  const [error, setError] = useState(false)
-  const names = new Map(apps.map((a) => [a.id, a.name]))
-  function open() {
-    const known = new Map(rows)
-    const next = rows.filter(([id]) => names.has(id))
-    for (const a of apps) if (!known.has(a.id)) next.push([a.id, ''])
-    setDraft(next)
-    setError(false)
+const css = `
+.ue-tile{width:var(--app-w);height:var(--app-h);padding-block:var(--app-pad);display:flex;flex-direction:column;align-items:center;gap:var(--app-gap,10px);color:white;font-size:var(--app-label)}
+.ue-glass{width:var(--app-icon);aspect-ratio:1;border-radius:var(--app-icon-radius);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:5%;padding:calc(var(--app-icon)*.105);background:linear-gradient(145deg,#fff5,#dceaff24);box-shadow:inset 0 1px 1px #fff7,inset 0 0 0 1px #ffffff20,0 5px 16px #0002;backdrop-filter:blur(16px) saturate(165%);transition:transform .22s}
+.ue-glass img{width:100%;aspect-ratio:1;border-radius:24%;object-fit:cover}.ue-tile:hover .ue-glass,.ue-tile:focus-visible .ue-glass{transform:scale(1.07)}.ue-tile:active .ue-glass{transform:scale(.94)}.ue-tile span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 4px #0005}
+.ue-panel,.ue-panel *{box-sizing:border-box}.ue-panel{position:fixed;inset:0;margin:auto;width:min(470px,94vw);max-height:85dvh;border:1px solid #fff3;border-radius:32px;padding:clamp(12px,4vw,20px);color:white;background:linear-gradient(140deg,#343945ba,#141822c9);box-shadow:0 30px 90px #0006,inset 0 1px 0 #fff2;backdrop-filter:blur(40px) saturate(155%);font:500 15px/1.35 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:auto;overscroll-behavior:contain}
+.ue-panel::backdrop{background:#070c1e55;backdrop-filter:blur(9px)}.ue-panel[open]{animation:ue-in .26s cubic-bezier(.16,1,.3,1)}@keyframes ue-in{from{opacity:0;transform:scale(.87) translateY(14px)}}
+.ue-bar,.ue-line{display:flex;align-items:center;gap:6px}.ue-bar{justify-content:space-between;margin-bottom:14px}.ue-bar strong{font-size:19px;letter-spacing:-.5px}.ue-action,.ue-more{background:#ffffff16;border-radius:22px;padding:9px 13px;color:white;cursor:pointer;min-height:38px}.ue-action:hover,.ue-more:hover{background:#ffffff30}.ue-action:disabled{opacity:.42}.ue-primary{background:white;color:#1b2233;font-weight:650}.ue-primary:hover{background:#d9ebff}.ue-more{position:absolute;top:max(12px,env(safe-area-inset-top));right:16px;z-index:15;line-height:1;letter-spacing:2px;backdrop-filter:blur(16px)}
+.ue-panel p{font-size:13px;color:#fffc;margin:10px 0}.ue-list{background:#fff1;border-radius:20px;padding:0 9px;margin:12px 0}.ue-line{padding:9px 0;border-bottom:1px solid #fff2}.ue-line:last-child{border:0}.ue-line img{height:36px;width:36px;border-radius:9px}.ue-line label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ue-line input,.ue-title{background:#0002;border-radius:9px;padding:5px 8px;display:block;width:100%;font-size:16px;color:white;min-width:0}.ue-line input{margin-top:4px}.ue-line button{padding:6px;min-width:32px;font-size:13px}.ue-title{text-align:center;background:transparent;font-size:23px;font-weight:600}.ue-title:focus{background:#0003}.ue-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:center;row-gap:16px;padding:14px 0}.ue-grid>div{max-width:100%;display:flex;justify-content:center}.ue-panel [role=alert]{color:#ffcfbf}.ue-line[data-over=true]{background:#71aaff55;border-radius:12px}
+@media(prefers-reduced-motion:reduce){.ue-panel[open]{animation:none}.ue-glass{transition:none}}
+`
+export function FolderTile({ name, icons, open }: { name: string; icons: string[]; open: () => void }) {
+  return (
+    <button className="ue-tile" onClick={open} aria-label={name}>
+      <div className="ue-glass">
+        {icons.slice(0, 9).map((src, i) => (
+          <img key={i} src={src} alt="" draggable={false} />
+        ))}
+      </div>
+      <span>{name}</span>
+    </button>
+  )
+}
+export function Organizer({
+  apps,
+  prefs,
+  renderApp,
+}: {
+  apps: App[]
+  prefs: ReturnType<typeof useLayoutPrefs>
+  renderApp: (id: string) => ReactNode
+}) {
+  const dialog = useRef<HTMLDialogElement>(null),
+    source = useRef(''),
+    [commit, setCommit] = useState<typeof prefs.save>()
+  const [draft, setDraft] = useState<Row[]>([]),
+    [folder, setFolder] = useState(''),
+    [title, rename] = useState(''),
+    [error, fail] = useState(''),
+    [busy, lock] = useState(false),
+    [over, hover] = useState('')
+  const byId = new Map(apps.map((a) => [a.id, a])),
+    slots = new Map(prefs.rows.filter(([id]) => byId.has(id)))
+  for (const a of [...apps].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })))
+    if (!slots.has(a.id)) slots.set(a.id, '')
+  function open(name = '') {
+    setCommit(() => prefs.save)
+    setDraft([...slots])
+    setFolder(name)
+    rename(name)
+    fail('')
     dialog.current?.showModal()
   }
-  function commit(next: Row[]) {
-    try {
-      save(next)
-      dialog.current?.close()
-    } catch {
-      setError(true)
+  useEffect(() => {
+    const edit = () => open(),
+      show = (e: Event) => {
+        const n = (e as CustomEvent).detail
+        if (typeof n === 'string' && n !== '#' && [...slots.values()].includes(n)) open(n)
+      }
+    window.addEventListener('enhanced-edit', edit)
+    window.addEventListener('enhanced-folder', show)
+    return () => {
+      window.removeEventListener('enhanced-edit', edit)
+      window.removeEventListener('enhanced-folder', show)
     }
+  })
+  async function save(rows: Row[]) {
+    if (busy || !commit) return
+    lock(true)
+    fail('')
+    try {
+      await commit(rows)
+      dialog.current?.close()
+    } catch (e) {
+      fail(e instanceof Error ? e.message : 'Save failed')
+    } finally {
+      lock(false)
+    }
+  }
+  function done() {
+    const next = title.trim()
+    if (folder && (!next || next === '#' || (next !== folder && draft.some((r) => r[1] === next))))
+      return fail('Choose a different folder name.')
+    if (!folder && draft.some((r) => r[1].trim() === '#' && r[1] !== '#')) return fail('Choose another name.')
+    if (folder && folder === next) return dialog.current?.close()
+    void save(draft.map(([id, n]) => [id, folder && n === folder ? next : n.trim()]))
+  }
+  function change(id: string, value: string) {
+    setDraft(draft.map((r) => (r[0] === id ? [id, value] : r)))
+  }
+  function row([id, label]: Row, i: number) {
+    const app = byId.get(id)
+    if (!app) return null
+    return (
+      <div
+        className="ue-line"
+        key={id}
+        data-over={over === id}
+        draggable={label !== '#'}
+        onDragStart={(e) => {
+          source.current = id
+          e.dataTransfer.setData('application/x-umbrel-tile', id)
+        }}
+        onDragEnd={() => {
+          source.current = ''
+          hover('')
+        }}
+        onDragOver={(e) => {
+          if (source.current) {
+            e.preventDefault()
+            hover(id)
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDraft(groupRows(draft, source.current, id))
+          hover('')
+        }}
+      >
+        <img src={app.icon} alt="" draggable={false} />
+        <label>
+          {app.name}
+          {label !== '#' && (
+            <input
+              aria-label={'Folder for ' + app.name}
+              placeholder="No folder"
+              maxLength={32}
+              value={label}
+              onChange={(e) => {
+                if (e.target.value !== '#') change(id, e.target.value)
+              }}
+            />
+          )}
+        </label>
+        {label !== '#' &&
+          ([-1, 1] as const).map((d) => {
+            const target = arrowTarget(draft, i, d)
+            return (
+              <button
+                key={d}
+                className="ue-action"
+                aria-label={(d < 0 ? 'Move up ' : 'Move down ') + app.name}
+                disabled={target < 0}
+                onClick={() => setDraft(move(draft, i, target))}
+              >
+                {d < 0 ? '↑' : '↓'}
+              </button>
+            )
+          })}
+        <button className="ue-action" onClick={() => change(id, label === '#' ? '' : '#')}>
+          {label === '#' ? 'Show' : 'Hide'}
+        </button>
+      </div>
+    )
   }
   return (
     <>
-      <button
-        type="button"
-        className="flex h-[var(--app-h)] w-[var(--app-w)] flex-col items-center justify-center gap-2 text-white"
-        onClick={open}
-      >
-        <span className="grid size-12 place-items-center rounded-2xl bg-white/20 text-2xl" aria-hidden>
-          ☷
-        </span>
-        <span className="text-xs">Organize</span>
+      <style>{css}</style>
+      <button className="ue-more" aria-label="Edit Home Screen" onClick={() => open()}>
+        •••
       </button>
       <dialog
-        ref={dialog}
-        aria-label="Organize apps"
-        style={{
-          margin: 'auto',
-          color: '#fff',
-          background: '#182032',
-          borderRadius: 22,
-          width: 'min(94vw,560px)',
-          maxHeight: '82dvh',
-          padding: 18,
-          textAlign: 'left',
-          colorScheme: 'dark',
+        onClose={() => {
+          setFolder('')
+          setDraft([])
         }}
-        onKeyDown={(e) => e.stopPropagation()}
-        onContextMenu={(e) => e.stopPropagation()}
+        className="ue-panel"
+        ref={dialog}
+        aria-label={folder || 'Edit Home Screen'}
+        onCancel={(e) => {
+          if (busy) e.preventDefault()
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !busy) {
+            const b = e.currentTarget.getBoundingClientRect()
+            if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)
+              e.currentTarget.close()
+          }
+        }}
       >
-        <h2 style={{ fontWeight: 600, fontSize: 20 }}>Organize apps</h2>
-        <p style={{ fontSize: 14, margin: '8px 0 16px' }}>
-          Use the same folder name to group apps. Clear it to ungroup. Drag rows or use the arrows. Saved in
-          this browser.
-        </p>
-        <div style={{ maxHeight: '42dvh', overflowY: 'auto', overscrollBehavior: 'contain' }}>
-          {draft.map(([id, label], i) => {
-            const name = names.get(id)
-            function change(value: string) {
-              setDraft(draft.map((row, j) => (i === j ? [id, value] : row)))
-            }
-            return (
-              <div
-                key={id}
-                draggable
-                onDragStart={(e) => {
-                  drag.current = i
-                  e.dataTransfer.setData('text/plain', String(i))
+        <fieldset disabled={busy} style={{ minWidth: 0 }}>
+          <div className="ue-bar">
+            <button className="ue-action" onClick={() => dialog.current?.close()}>
+              {folder ? 'Close' : 'Cancel'}
+            </button>
+            {folder ? (
+              <input
+                className="ue-title"
+                aria-label="Folder name"
+                readOnly={!commit}
+                maxLength={32}
+                value={title}
+                onChange={(e) => rename(e.target.value)}
+              />
+            ) : (
+              <strong>Home Screen</strong>
+            )}
+            <button className="ue-action ue-primary" disabled={!commit} onClick={done}>
+              {busy ? '…' : folder ? 'Done' : 'Save'}
+            </button>
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {!commit && (
+            <p role="status">
+              {prefs.save ? 'Layout loaded. Close and reopen to edit.' : `${prefs.status} · Editing requires initial sync.`}
+            </p>
+          )}
+          {folder ? (
+            <div className="ue-grid">
+              {draft
+                .filter(([id, n]) => n === folder && byId.has(id))
+                .map(([id]) => (
+                  <div key={id} onClick={() => dialog.current?.close()}>
+                    {renderApp(id)}
+                  </div>
+                ))}
+            </div>
+          ) : commit ? (
+            <>
+              <p>{prefs.status}</p>
+              <p>Drag apps together or enter matching folder names. Clear a name to move an app out.</p>
+              <div className="ue-list">{draft.map((r, i) => r[1] !== '#' && row(r, i))}</div>
+              <strong>Hidden apps</strong>
+              <p>Hidden apps keep running and remain searchable.</p>
+              <div className="ue-list">{draft.map((r, i) => r[1] === '#' && row(r, i))}</div>
+              <button
+                className="ue-action"
+                onClick={() => {
+                  if (confirm('Reset the Home Screen on all synced devices?')) void save([])
                 }}
-                onDragEnd={() => {
-                  drag.current = -1
-                }}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  setDraft(move(draft, drag.current, i))
-                  drag.current = -1
-                }}
-                style={{ padding: '8px 0', borderTop: '1px solid #ffffff30' }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <strong style={{ flex: 1, overflowWrap: 'anywhere' }}>{name}</strong>
-                  <button
-                    type="button"
-                    aria-label={'Move up ' + name}
-                    style={{ width: 42, height: 42 }}
-                    disabled={!i}
-                    onClick={() => setDraft(move(draft, i, i - 1))}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={'Move down ' + name}
-                    style={{ width: 42, height: 42 }}
-                    disabled={i === draft.length - 1}
-                    onClick={() => setDraft(move(draft, i, i + 1))}
-                  >
-                    ↓
-                  </button>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <input
-                    aria-label={'Folder for ' + name}
-                    placeholder="No folder"
-                    maxLength={32}
-                    disabled={label === '#'}
-                    value={label === '#' ? '' : label}
-                    onChange={(e) => change(e.target.value.replaceAll('#', ''))}
-                    style={{
-                      background: '#ffffff14',
-                      borderRadius: 8,
-                      minWidth: 0,
-                      padding: 8,
-                      flex: 1,
-                      fontSize: 16,
-                    }}
-                  />
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={label === '#'}
-                      onChange={(e) => change(e.target.checked ? '#' : '')}
-                    />{' '}
-                    Hide
-                  </label>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-        {error && <p role="alert">Could not save. Check browser storage.</p>}
-        <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginTop: 16 }}>
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm('Reset app order, folders and hidden apps?')) commit([])
-            }}
-          >
-            Reset
-          </button>
-          <button type="button" style={{ marginLeft: 'auto' }} onClick={() => dialog.current?.close()}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            style={{ background: '#395fce', borderRadius: 12, padding: '10px 18px' }}
-            onClick={() => commit(draft.map(([id, l]) => [id, l.trim()]))}
-          >
-            Save
-          </button>
-        </div>
+                Reset layout
+              </button>
+            </>
+          ) : null}
+        </fieldset>
       </dialog>
     </>
   )

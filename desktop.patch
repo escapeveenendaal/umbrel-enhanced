@@ -1,70 +1,144 @@
+diff --git a/packages/ui/src/modules/desktop/desktop-content.tsx b/packages/ui/src/modules/desktop/desktop-content.tsx
+index aa99a73..3468304 100644
 --- a/packages/ui/src/modules/desktop/desktop-content.tsx
 +++ b/packages/ui/src/modules/desktop/desktop-content.tsx
-@@ -1,5 +1,7 @@
-+import {arrange} from './layout'
-+import {Organizer,useLayoutPrefs} from './organizer'
+@@ -1,11 +1,12 @@
  import {motion} from 'motion/react'
--import {useDeferredValue, useLayoutEffect, useMemo} from 'react'
-+import {useState, useDeferredValue, useLayoutEffect, useMemo} from 'react'
+ import {useDeferredValue, useLayoutEffect, useMemo} from 'react'
  import {useLocation} from 'react-router-dom'
  
  import {useMachines} from '@/features/machines/hooks/use-machines'
-@@ -114,6 +116,8 @@
+ import type {Machine} from '@/features/machines/types'
+ import {useShortcuts, type Shortcut} from '@/hooks/use-shortcuts'
+ import {useWidgets} from '@/hooks/use-widgets'
++import {authorizedHttpUrl, dashboardAuthHeaders} from '@/modules/auth/http-auth'
+ import {SEARCH_DOCK_GAP} from '@/modules/floating-island/lane'
+ import {Widget} from '@/modules/widgets'
+ import {WidgetContainer} from '@/modules/widgets/shared/shared'
+@@ -21,7 +22,9 @@ import {Search} from './desktop-misc'
+ import {DockSpacer} from './dock'
+ import {Header} from './header'
+ import {useHomeFit} from './home-fit'
++import {arrange, dragSession, groupRows, type Row} from './layout'
+ import {MachineIcon} from './machine-icon'
++import {FolderTile, Organizer, useLayoutPrefs} from './organizer'
+ import {ShortcutIcon} from './shortcut-icon'
+ 
+ // Whether a window (a sheet, or the widget editor) is over Home. It is the
+@@ -114,6 +117,8 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  		| {type: 'shortcut'; shortcut: Shortcut}
  		| {type: 'machine'; machine: Machine}
  
-+	const prefs = useLayoutPrefs(getQuery.data?.userId)
-+	const [expanded, setExpanded] = useState<string>()
++	const prefs = useLayoutPrefs(getQuery.data?.userId, getQuery.data?.homePath, authorizedHttpUrl, dashboardAuthHeaders)
++	const dragging = useMemo(() => dragSession(getQuery.data?.userId), [getQuery.data?.userId])
  	const gridItems = useMemo(() => {
  		const items: GridItem[] = []
  
-@@ -141,8 +145,8 @@
+@@ -141,13 +146,25 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  		// Numeric so that "App 2" comes before "App 10"
  		items.sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, {numeric: true}))
  
 -		return items
 -	}, [userApps, shortcuts, pinnedMachines])
-+		return arrange(items, prefs.rows, expanded)
-+	}, [userApps, shortcuts, pinnedMachines, expanded, prefs.rows])
++		return arrange(items, prefs.rows)
++	}, [userApps, shortcuts, pinnedMachines, prefs.rows])
  
  	// Shortcuts sit among the apps in name order: drawn later, they would push icons along
  	if (isLoading || widgets.isLoading || isLoadingShortcuts) return null
-@@ -164,9 +168,9 @@
+ 	if (!userApps) return null
+ 	if (!name) return null
++	const apps = [...userApps].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}))
++	const icons = new Map(apps.map((a) => [a.id, a.icon]))
++	function drop(target: string) {
++		const source = dragging.current
++		dragging.current = ''
++		if (!prefs.save || !source || source === target) return
++		const slots = new Map(prefs.rows.filter(([id]) => icons.has(id)))
++		for (const a of apps) if (!slots.has(a.id)) slots.set(a.id, '')
++		const rows: Row[] = [...slots]
++		const next = groupRows(rows, source, target)
++		if (next !== rows) void prefs.save(next).catch((e) => window.alert(e.message))
++	}
+ 
+ 	return (
+ 		<>
+@@ -159,6 +176,12 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
+ 				// once Home is covered): a prop here would re-render Home to change it
+ 			>
+ 				<div style={{paddingTop: 'var(--home-gap)'}} />
++				<Organizer
++					key={getQuery.data?.userId}
++					apps={apps}
++					prefs={prefs}
++					renderApp={(id) => <AppIconConnected appId={id} />}
++				/>
+ 				<Header userName={name} inline={fit.inlineHeader} />
+ 				<div style={{paddingTop: 'var(--home-gap)'}} />
  				<div className='flex w-full grow overflow-hidden'>
- 					<AppGrid
+@@ -166,7 +189,15 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  						widgets={widgets.selected.map(desktopWidgetNode)}
--						apps={gridItems.map((item, i) => (
-+						apps={[<Organizer key='organizer:settings' apps={userApps.map(a=>({id:a.id,name:a.name}))} rows={prefs.rows} save={rows=>{prefs.save(rows); setExpanded(undefined)}}/>, ...gridItems.map((item, i) => (
+ 						apps={gridItems.map((item, i) => (
  							<motion.div
 -								key={item.type === 'app' ? item.id : item.type === 'shortcut' ? item.shortcut.url : item.machine.id}
-+								key={item.type === 'folder' ? `folder:${item.name}` : item.type === 'app' ? item.id : item.type === 'shortcut' ? item.shortcut.url : item.machine.id}
++								key={
++									item.type === 'folder'
++										? `folder:${item.name}`
++										: item.type === 'app'
++											? item.id
++											: item.type === 'shortcut'
++												? item.shortcut.url
++												: item.machine.id
++								}
  								layout
  								initial={{
  									opacity: 0,
-@@ -188,7 +192,16 @@
+@@ -188,8 +219,33 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  									ease: 'easeOut',
  								}}
  							>
 -								{item.type === 'app' ? (
+-									<AppIconConnected appId={item.id} />
 +								{item.type === 'folder' ? (
-+									<button type='button' aria-expanded={expanded === item.name}
-+										className='flex h-[var(--app-h)] w-[var(--app-w)] flex-col items-center justify-center gap-2 text-white'
-+										onClick={() => setExpanded(current => current === item.name ? undefined : item.name)}>
-+										<span className='grid size-12 place-items-center rounded-2xl bg-white/20'>
-+											{expanded === item.name ? '−' : '+'} {item.ids.length}
-+										</span>
-+										<span className='w-full truncate text-xs'>{item.name}</span>
-+									</button>
++									<FolderTile
++										name={item.name}
++										icons={item.ids.map((id) => icons.get(id) ?? '')}
++										open={() => window.dispatchEvent(new CustomEvent('enhanced-folder', {detail: item.name}))}
++									/>
 +								) : item.type === 'app' ? (
- 									<AppIconConnected appId={item.id} />
++									<div
++										draggable={!!prefs.save}
++										onDragStart={(e) => {
++											if (!prefs.save) return e.preventDefault()
++											dragging.current = item.id
++											e.dataTransfer.setData('application/x-umbrel-tile', item.id)
++										}}
++										onDragEnd={() => {
++											dragging.current = ''
++										}}
++										onDragOver={(e) => {
++											if (dragging.current) e.preventDefault()
++										}}
++										onDrop={(e) => {
++											e.preventDefault()
++											drop(item.id)
++										}}
++									>
++										<AppIconConnected appId={item.id} />
++									</div>
  								) : item.type === 'shortcut' ? (
  									<ShortcutIcon shortcut={item.shortcut} />
-@@ -196,7 +209,7 @@
- 									<MachineIcon machine={item.machine} />
- 								)}
- 							</motion.div>
--						))}
-+						))]}
- 					/>
- 				</div>
- 				<HomeSearch onClick={onSearchClick} />
+ 								) : (
+diff --git a/packages/ui/src/modules/desktop/desktop-context-menu.tsx b/packages/ui/src/modules/desktop/desktop-context-menu.tsx
+index 24dec33..587cf50 100644
+--- a/packages/ui/src/modules/desktop/desktop-context-menu.tsx
++++ b/packages/ui/src/modules/desktop/desktop-context-menu.tsx
+@@ -50,6 +50,9 @@ export function DesktopContextMenu({children}: {children: React.ReactNode}) {
+ 			>
+ 				<ContextMenuTrigger disabled={isShowingDialog}>{children}</ContextMenuTrigger>
+ 				<ContextMenuContent ref={contentRef}>
++					<ContextMenuItem onSelect={() => setTimeout(() => window.dispatchEvent(new Event('enhanced-edit')), 100)}>
++						{document.documentElement.lang.startsWith('nl') ? 'Beginscherm aanpassen' : 'Edit Home Screen'}
++					</ContextMenuItem>
+ 					<ContextMenuItem
+ 						onSelect={() => {
+ 							const {top, left} = contentRef.current!.getBoundingClientRect()

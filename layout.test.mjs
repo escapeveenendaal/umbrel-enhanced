@@ -30,8 +30,7 @@ test('expanded members stay together even across unrelated tiles', () => {
 })
 import { arrange, decode, move } from './layout.ts'
 test('no preferences and corrupt storage leave all tiles intact', () => {
-  for (const val of ['{', '[2]', 'null', '[["a",42]]', '[]'])
-    assert.deepEqual(arrange(items, decode(val)), items)
+  for (const val of ['{', '[2]', 'null', '[["a",42]]', '[]']) assert.deepEqual(arrange(items, decode(val)), items)
 })
 test('hidden apps, unknown apps and empty groups never generate tiles', () => {
   assert.deepEqual(
@@ -63,4 +62,83 @@ test('reorder without mutating saved rows', () => {
   ]
   assert.deepEqual(move(rows, 1, 0), [rows[1], rows[0]])
   assert.equal(rows[0][0], 'a')
+})
+import * as enhanced from './layout.ts'
+test('arrow targets skip hidden rows and stop at visible boundaries', () => {
+  const rows = [['x', '#'], ['a', ''], ['y', '#'], ['b', 'Work'], ['z', '#']]
+  const target = (i, d) => enhanced.arrowTarget(rows, i, d)
+  assert.equal(target(1, 1), 3)
+  assert.equal(target(3, -1), 1)
+  assert.equal(target(1, -1), -1)
+  assert.equal(target(3, 1), -1)
+  assert.deepEqual(arrange(items, move(rows, 1, target(1, 1))).slice(0, 2), [
+    { type: 'folder', name: 'Work', ids: ['b'] }, app('a'),
+  ])
+})
+test('drag into an unused folder without changing hidden items or colliding', () => {
+  const rows = [
+    ['a', ''],
+    ['b', ''],
+    ['c', 'Folder'],
+    ['x', '#'],
+  ]
+  assert.deepEqual(enhanced.groupRows?.(rows, 'a', 'b'), [
+    ['a', 'Folder 2'],
+    ['b', 'Folder 2'],
+    ['c', 'Folder'],
+    ['x', '#'],
+  ])
+  assert.deepEqual(enhanced.groupRows(rows, 'b', 'c')[1], ['b', 'Folder'])
+  assert.deepEqual(enhanced.groupRows(rows, 'x', 'a'), rows)
+})
+test('only accept validated documents belonging to the current account', () => {
+  const doc = JSON.stringify({ version: 2, user: 'u', rows: [['a', 'Games']] })
+  assert.deepEqual(enhanced.parseDoc(doc, 'u'), [['a', 'Games']])
+  assert.throws(() => enhanced.parseDoc(doc, 'v'))
+  for (const rows of [
+    [['a', 1]],
+    [
+      ['a', ''],
+      ['a', ''],
+    ],
+    null,
+  ])
+    assert.throws(() => enhanced.parseDoc(JSON.stringify({ version: 2, user: 'u', rows }), 'u'))
+})
+test('editing requires a snapshot and stays bound to its original revision', async () => {
+  const tags = []
+  const save = async (_, tag) => tags.push(tag)
+  assert.equal(enhanced.bindSave(undefined, save), undefined)
+  const initial = enhanced.bindSave({ rows: [], tag: null }, save)
+  assert.equal(typeof initial, 'function')
+  const snapshot = { rows: [], tag: '"first"' }
+  const edit = enhanced.bindSave(snapshot, save)
+  snapshot.tag = '"newer"'
+  await initial([])
+  await edit([])
+  assert.deepEqual(tags, [null, '"first"'])
+})
+test('layout limit counts UTF-8 bytes before upload', async () => {
+  const rows = [['界'.repeat(21000), '']]
+  const body = JSON.stringify({ version: 2, user: 'u', rows })
+  const exact = body + ' '.repeat(65536 - Buffer.byteLength(body))
+  assert.deepEqual(enhanced.parseDoc(exact, 'u'), rows)
+  assert.throws(() => enhanced.parseDoc(exact + ' ', 'u'), /Oversized layout/)
+  const store = enhanced.storage('u', '/Home', async () => '', () => assert.fail('upload started'))
+  await assert.rejects(store.save([['界'.repeat(22000), '']], null), /Oversized layout/)
+})
+test('reject weak revisions, use no-clobber for initial creation', () => {
+  assert.throws(() => enhanced.guard('W/"weak"'))
+  assert.throws(() => enhanced.guard('*'))
+  assert.deepEqual(enhanced.guard(null), { collision: 'error', headers: {} })
+  assert.deepEqual(enhanced.guard('"abc"'), { collision: 'replace', headers: { 'If-Match': '"abc"' } })
+})
+test('drag state is scoped to the current account',()=>{
+ const a=enhanced.dragSession('a');a.current='media'
+ const b=enhanced.dragSession('b');assert.equal(b.current,'');assert.equal(a.current,'media')
+})
+test('a rejected save refreshes before reporting a conflict without retrying',async()=>{
+ const log=[]
+ await assert.rejects(enhanced.saveWithRefresh(async()=>{log.push('write');throw Error('conflict')},async()=>{log.push('read')}),/conflict/)
+ assert.deepEqual(log,['write','read'])
 })
