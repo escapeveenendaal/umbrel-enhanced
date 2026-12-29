@@ -22,6 +22,8 @@ jobs:
           git clone -q --depth 1 --branch 2.1.1 --filter=blob:none --sparse https://github.com/getumbrel/umbrel.git upstream
           git -C upstream sparse-checkout set packages/ui packages/umbreld/source
           test "$(git -C upstream rev-parse HEAD)" = c5b9bffdeccebb0bdce6d3bf13310aa55738e585
+          # The upstream UI image consumes shared sources without the backend tsconfig.
+          mv upstream/packages/umbreld/tsconfig.json upstream/packages/umbreld/tsconfig.server-only
           git -C upstream apply "$PWD/desktop.patch"
           cp layout.ts organizer.tsx upstream/packages/ui/src/modules/desktop/
       - name: Build dashboard
