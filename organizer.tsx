@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, useMemo, type ReactNode } from 'react'
-import { storage, saveWithRefresh, decode, move, arrowTarget, bindSave, groupRows, type Row, type Snapshot } from './layout'
+import { pair, arrange, storage, saveWithRefresh, decode, move, arrowTarget, bindSave, groupRows, type Row, type Snapshot } from './layout'
 type App = { id: string; name: string; icon: string }
 type Store = ReturnType<typeof storage>
 export function useLayoutPrefs(
@@ -90,26 +90,78 @@ export function useLayoutPrefs(
   }
 }
 const css = `
-.ue-tile{width:var(--app-w);height:var(--app-h);padding-block:var(--app-pad);display:flex;flex-direction:column;align-items:center;gap:var(--app-gap,10px);color:white;font-size:var(--app-label)}
-.ue-glass{width:var(--app-icon);aspect-ratio:1;border-radius:var(--app-icon-radius);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:5%;padding:calc(var(--app-icon)*.105);background:linear-gradient(145deg,#fff5,#dceaff24);box-shadow:inset 0 1px 1px #fff7,inset 0 0 0 1px #ffffff20,0 5px 16px #0002;backdrop-filter:blur(16px) saturate(165%);transition:transform .22s}
-.ue-glass img{width:100%;aspect-ratio:1;border-radius:24%;object-fit:cover}.ue-tile:hover .ue-glass,.ue-tile:focus-visible .ue-glass{transform:scale(1.07)}.ue-tile:active .ue-glass{transform:scale(.94)}.ue-tile span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-shadow:0 1px 4px #0005}
+.ue-tile{width:var(--app-w);height:var(--app-h);padding-block:var(--app-pad);display:flex;flex-direction:column;align-items:center;gap:var(--app-gap,10px);color:white;--text-boost:0px}
+.ue-tile .ue-glass{width:var(--app-icon);height:var(--app-icon);border-radius:var(--app-icon-radius);overflow:hidden;cursor:pointer;pointer-events:none}
+.ue-icons{position:relative;width:100%;height:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr));gap:5%;padding:10%}
+.ue-icons img,.ue-mini img{width:100%;height:100%;border-radius:24%;object-fit:cover}.ue-tile:active .ue-glass{scale:.95}
+.ue-pairs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.ue-pairs button{position:relative;touch-action:none;user-select:none;-webkit-touch-callout:none;-webkit-user-select:none;min-width:0;padding:7px 1px;border-radius:16px;display:grid;justify-items:center;gap:5px}.ue-pairs button>*{pointer-events:none}.ue-pairs span{width:44px;height:44px}.ue-pairs img{border-radius:22%;display:block}.ue-mini{display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:4px;gap:2px;background:#ffffff25;border-radius:12px}.ue-pairs strong{font:500 12px/16px system-ui;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ue-pairs [aria-pressed=true]{background:#69baff55;outline:2px solid #8ccaff}.ue-pairs [data-over=true],.ue-target{outline:2px solid #53ed96;border-radius:16px;position:relative}.ue-pairs [data-over=true]:after,.ue-target:after{content:'+';position:absolute;right:0;top:0;background:#148747;color:white;border:1px solid white;border-radius:50%;width:21px;font:600 18px/21px system-ui;pointer-events:none;text-align:center}
 .ue-panel,.ue-panel *{box-sizing:border-box}.ue-panel{position:fixed;inset:0;margin:auto;width:min(470px,94vw);max-height:85dvh;border:1px solid #fff3;border-radius:32px;padding:clamp(12px,4vw,20px);color:white;background:linear-gradient(140deg,#343945ba,#141822c9);box-shadow:0 30px 90px #0006,inset 0 1px 0 #fff2;backdrop-filter:blur(40px) saturate(155%);font:500 15px/1.35 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;overflow:auto;overscroll-behavior:contain}
 .ue-panel::backdrop{background:#070c1e55;backdrop-filter:blur(9px)}.ue-panel[open]{animation:ue-in .26s cubic-bezier(.16,1,.3,1)}@keyframes ue-in{from{opacity:0;transform:scale(.87) translateY(14px)}}
 .ue-bar,.ue-line{display:flex;align-items:center;gap:6px}.ue-bar{justify-content:space-between;margin-bottom:14px}.ue-bar strong{font-size:19px;letter-spacing:-.5px}.ue-action,.ue-more{background:#ffffff16;border-radius:22px;padding:9px 13px;color:white;cursor:pointer;min-height:38px}.ue-action:hover,.ue-more:hover{background:#ffffff30}.ue-action:disabled{opacity:.42}.ue-primary{background:white;color:#1b2233;font-weight:650}.ue-primary:hover{background:#d9ebff}.ue-more{position:absolute;top:max(12px,env(safe-area-inset-top));right:16px;z-index:15;line-height:1;letter-spacing:2px;backdrop-filter:blur(16px)}
 .ue-panel p{font-size:13px;color:#fffc;margin:10px 0}.ue-list{background:#fff1;border-radius:20px;padding:0 9px;margin:12px 0}.ue-line{padding:9px 0;border-bottom:1px solid #fff2}.ue-line:last-child{border:0}.ue-line img{height:36px;width:36px;border-radius:9px}.ue-line label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ue-line input,.ue-title{background:#0002;border-radius:9px;padding:5px 8px;display:block;width:100%;font-size:16px;color:white;min-width:0}.ue-line input{margin-top:4px}.ue-line button{padding:6px;min-width:32px;font-size:13px}.ue-title{text-align:center;background:transparent;font-size:23px;font-weight:600}.ue-title:focus{background:#0003}.ue-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:center;row-gap:16px;padding:14px 0}.ue-grid>div{max-width:100%;display:flex;justify-content:center}.ue-panel [role=alert]{color:#ffcfbf}.ue-line[data-over=true]{background:#71aaff55;border-radius:12px}
 @media(prefers-reduced-motion:reduce){.ue-panel[open]{animation:none}.ue-glass{transition:none}}
 `
-export function FolderTile({ name, icons, open }: { name: string; icons: string[]; open: () => void }) {
+export function FolderTile({ name, icons, open, glass }: { name: string; icons: string[]; open: () => void; glass: (children:ReactNode)=>ReactNode }) {
   return (
     <button className="ue-tile" onClick={open} aria-label={name}>
-      <div className="ue-glass">
-        {icons.slice(0, 9).map((src, i) => (
-          <img key={i} src={src} alt="" draggable={false} />
-        ))}
-      </div>
-      <span>{name}</span>
+      {glass(<div className="ue-icons">{icons.slice(0,9).map((src,i)=><img key={i} src={src} alt="" draggable={false}/>)}</div>)}
+      <div className="max-w-[var(--app-label-w,100%)] shrink-0 text-[length:var(--app-label)] leading-[var(--app-label-leading,1.5)] [font-weight:var(--app-label-weight,400)] drop-shadow-desktop-label"><div className="truncate">{name}</div></div>
     </button>
   )
+}
+function TouchGrid({rows, apps, update}: {rows: Row[]; apps: Map<string, App>; update: (r: Row[]) => void}) {
+  const [picked, pick] = useState(''), [over, hover] = useState('')
+  const drag = useRef<{id: string; pointer: number; x: number; y: number; moved: boolean} | null>(null)
+  const tiles = arrange(rows.filter(([id]) => apps.has(id)).map(([id]) => ({type: 'app' as const, id})), rows)
+  function select(id: string) {
+    if (picked) { update(pair(rows, picked, id)); pick('') }
+    else if (new Map(rows).get(id) === '') pick(id)
+  }
+  function hit(x: number, y: number) {
+    return document.elementFromPoint(x,y)?.closest<HTMLElement>('[data-pair]')?.dataset.pair ?? ''
+  }
+  function cancel() { drag.current = null; hover('') }
+  return <>
+    <p role="status">{picked ? `${apps.get(picked)?.name}: tap another app or folder.` : 'Drag an app onto another app or folder, or tap both in turn. Save when finished.'}</p>
+    <div className="ue-pairs">
+      {tiles.map(tile => {
+        const folder = tile.type === 'folder'
+        const ids = folder ? tile.ids : [tile.id], id = ids[0]
+        const name = folder ? tile.name : apps.get(id)?.name
+        return <button key={(folder ? 'folder:' : 'app:') + id} type="button" data-pair={id}
+          aria-label={name} aria-pressed={picked === id} data-over={over === id}
+          onContextMenu={e => e.preventDefault()}
+          onPointerDown={e => {
+            if (!e.isPrimary || e.button !== 0 || drag.current) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            drag.current = {id, pointer:e.pointerId,x:e.clientX,y:e.clientY,moved:false}
+          }}
+          onPointerMove={e => {
+            const d = drag.current
+            if (!d || d.pointer !== e.pointerId) return
+            if (Math.hypot(e.clientX-d.x,e.clientY-d.y)>8) d.moved=true
+            if (!d.moved || folder) return
+            pick(id)
+            const to = hit(e.clientX,e.clientY)
+            hover(to !== id ? to : '')
+          }}
+          onPointerUp={e => {
+            const d=drag.current
+            if (!d || d.pointer !== e.pointerId) return
+            const to=hit(e.clientX,e.clientY)
+            cancel()
+            if (!d.moved && to===id) select(id)
+            else { if (d.moved && !folder && to) update(pair(rows,id,to)); pick('') }
+          }}
+          onLostPointerCapture={e=>{if(drag.current?.pointer===e.pointerId){cancel();pick('')}}}
+          onPointerCancel={()=>{cancel();pick('')}}
+          onClick={e=>{if(e.detail===0) select(id)}}>
+          <span className={folder?'ue-mini':''}>{ids.slice(0,9).map(i=><img key={i} draggable={false} src={apps.get(i)?.icon} alt=""/>)}</span>
+          <strong>{name}</strong>
+        </button>
+      })}
+    </div>
+  </>
 }
 export function Organizer({
   apps,
@@ -120,6 +172,7 @@ export function Organizer({
   prefs: ReturnType<typeof useLayoutPrefs>
   renderApp: (id: string) => ReactNode
 }) {
+  const [grid, showGrid] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null),
     source = useRef(''),
     [commit, setCommit] = useState<typeof prefs.save>()
@@ -253,6 +306,7 @@ export function Organizer({
         onClose={() => {
           setFolder('')
           setDraft([])
+          showGrid(false)
         }}
         className="ue-panel"
         ref={dialog}
@@ -308,6 +362,8 @@ export function Organizer({
           ) : commit ? (
             <>
               <p>{prefs.status}</p>
+              <button className="ue-action" onClick={()=>showGrid(!grid)}>{grid?'Edit names & order':'Group apps'}</button>
+              {grid ? <TouchGrid rows={draft} apps={byId} update={setDraft}/> : <>
               <p>Drag apps together or enter matching folder names. Clear a name to move an app out.</p>
               <div className="ue-list">{draft.map((r, i) => r[1] !== '#' && row(r, i))}</div>
               <strong>Hidden apps</strong>
@@ -321,6 +377,7 @@ export function Organizer({
               >
                 Reset layout
               </button>
+              </>}
             </>
           ) : null}
         </fieldset>

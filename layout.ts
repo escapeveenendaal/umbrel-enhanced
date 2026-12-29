@@ -164,3 +164,7 @@ export async function saveWithRefresh<T>(write: () => Promise<T>, refresh: () =>
     throw error
   }
 }
+export function pair(rows: Row[], source: string, target: string) {
+  if (!source || !target || new Map(rows).get(source) !== '') return rows
+  return groupRows(rows, source, target)
+}

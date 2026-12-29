@@ -1,13 +1,8 @@
 diff --git a/packages/ui/src/modules/desktop/desktop-content.tsx b/packages/ui/src/modules/desktop/desktop-content.tsx
-index aa99a73..3468304 100644
+index aa99a73..63acf67 100644
 --- a/packages/ui/src/modules/desktop/desktop-content.tsx
 +++ b/packages/ui/src/modules/desktop/desktop-content.tsx
-@@ -1,11 +1,12 @@
- import {motion} from 'motion/react'
- import {useDeferredValue, useLayoutEffect, useMemo} from 'react'
- import {useLocation} from 'react-router-dom'
- 
- import {useMachines} from '@/features/machines/hooks/use-machines'
+@@ -6,6 +6,7 @@ import {useMachines} from '@/features/machines/hooks/use-machines'
  import type {Machine} from '@/features/machines/types'
  import {useShortcuts, type Shortcut} from '@/hooks/use-shortcuts'
  import {useWidgets} from '@/hooks/use-widgets'
@@ -34,7 +29,7 @@ index aa99a73..3468304 100644
  	const gridItems = useMemo(() => {
  		const items: GridItem[] = []
  
-@@ -141,13 +146,25 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
+@@ -141,13 +146,44 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  		// Numeric so that "App 2" comes before "App 10"
  		items.sort((a, b) => itemName(a).localeCompare(itemName(b), undefined, {numeric: true}))
  
@@ -49,6 +44,25 @@ index aa99a73..3468304 100644
  	if (!name) return null
 +	const apps = [...userApps].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}))
 +	const icons = new Map(apps.map((a) => [a.id, a.icon]))
++	function dropZone(id: string) {
++		return {
++			onDragOver(e: React.DragEvent<HTMLDivElement>) {
++				if (!dragging.current || dragging.current === id) return
++				e.preventDefault()
++				e.dataTransfer.dropEffect = 'copy'
++				e.currentTarget.classList.add('ue-target')
++			},
++			onDragLeave(e: React.DragEvent<HTMLDivElement>) {
++				if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) e.currentTarget.classList.remove('ue-target')
++			},
++			onDrop(e: React.DragEvent<HTMLDivElement>) {
++				e.currentTarget.classList.remove('ue-target')
++				if (!dragging.current) return
++				e.preventDefault()
++				drop(id)
++			},
++		}
++	}
 +	function drop(target: string) {
 +		const source = dragging.current
 +		dragging.current = ''
@@ -62,7 +76,7 @@ index aa99a73..3468304 100644
  
  	return (
  		<>
-@@ -159,6 +176,12 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
+@@ -159,6 +195,12 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  				// once Home is covered): a prop here would re-render Home to change it
  			>
  				<div style={{paddingTop: 'var(--home-gap)'}} />
@@ -75,7 +89,7 @@ index aa99a73..3468304 100644
  				<Header userName={name} inline={fit.inlineHeader} />
  				<div style={{paddingTop: 'var(--home-gap)'}} />
  				<div className='flex w-full grow overflow-hidden'>
-@@ -166,7 +189,15 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
+@@ -166,7 +208,15 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  						widgets={widgets.selected.map(desktopWidgetNode)}
  						apps={gridItems.map((item, i) => (
  							<motion.div
@@ -92,35 +106,35 @@ index aa99a73..3468304 100644
  								layout
  								initial={{
  									opacity: 0,
-@@ -188,8 +219,33 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
+@@ -188,8 +238,33 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
  									ease: 'easeOut',
  								}}
  							>
 -								{item.type === 'app' ? (
 -									<AppIconConnected appId={item.id} />
 +								{item.type === 'folder' ? (
-+									<FolderTile
-+										name={item.name}
-+										icons={item.ids.map((id) => icons.get(id) ?? '')}
-+										open={() => window.dispatchEvent(new CustomEvent('enhanced-folder', {detail: item.name}))}
-+									/>
++									<div {...dropZone(item.ids[0])}>
++										<FolderTile
++											name={item.name}
++											icons={item.ids.map((id) => icons.get(id) ?? '')}
++											glass={(children) => <WidgetContainer className='ue-glass'>{children}</WidgetContainer>}
++											open={() => window.dispatchEvent(new CustomEvent('enhanced-folder', {detail: item.name}))}
++										/>
++									</div>
 +								) : item.type === 'app' ? (
 +									<div
++										{...dropZone(item.id)}
 +										draggable={!!prefs.save}
 +										onDragStart={(e) => {
 +											if (!prefs.save) return e.preventDefault()
 +											dragging.current = item.id
++											e.dataTransfer.effectAllowed = 'copy'
 +											e.dataTransfer.setData('application/x-umbrel-tile', item.id)
++											e.dataTransfer.setData('text/plain', item.id)
 +										}}
 +										onDragEnd={() => {
 +											dragging.current = ''
-+										}}
-+										onDragOver={(e) => {
-+											if (dragging.current) e.preventDefault()
-+										}}
-+										onDrop={(e) => {
-+											e.preventDefault()
-+											drop(item.id)
++											document.querySelectorAll('.ue-target').forEach((el) => el.classList.remove('ue-target'))
 +										}}
 +									>
 +										<AppIconConnected appId={item.id} />
@@ -128,6 +142,13 @@ index aa99a73..3468304 100644
  								) : item.type === 'shortcut' ? (
  									<ShortcutIcon shortcut={item.shortcut} />
  								) : (
+@@ -207,4 +282,4 @@ export function DesktopContent({onSearchClick}: {onSearchClick?: () => void}) {
+ 			</div>
+ 		</>
+ 	)
+-}
++}
+\ No newline at end of file
 diff --git a/packages/ui/src/modules/desktop/desktop-context-menu.tsx b/packages/ui/src/modules/desktop/desktop-context-menu.tsx
 index 24dec33..587cf50 100644
 --- a/packages/ui/src/modules/desktop/desktop-context-menu.tsx

@@ -142,3 +142,10 @@ test('a rejected save refreshes before reporting a conflict without retrying',as
  await assert.rejects(enhanced.saveWithRefresh(async()=>{log.push('write');throw Error('conflict')},async()=>{log.push('read')}),/conflict/)
  assert.deepEqual(log,['write','read'])
 })
+test('mobile grouping accepts folder or app targets without mutating the draft',()=>{
+ const rows=[['a',''],['b','Media'],['c','Media'],['d',''],['e','#']]
+ assert.deepEqual(enhanced.pair(rows,'a','b')[0],['a','Media'])
+ assert.deepEqual(enhanced.pair(rows,'a','d')[3],['d','Folder'])
+ for(const [a,b] of [['a','a'],['b','a'],['a','e'],['e','a'],['a','missing'],['a','']]) assert.equal(enhanced.pair(rows,a,b),rows)
+ assert.equal(rows[0][1],'')
+})
